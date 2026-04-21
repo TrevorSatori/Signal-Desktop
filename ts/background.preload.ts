@@ -355,6 +355,7 @@ async function startApp(): Promise<void> {
   const onAppView = new Promise<void>(resolve => {
     resolveOnAppView = resolve;
   });
+  let isStartupSyncInProgress = true;
 
   const reconnectBackOff = new BackOff(FIBONACCI_TIMEOUTS);
 
@@ -1536,6 +1537,7 @@ async function startApp(): Promise<void> {
         window.reduxActions.installer.showBackupImport();
       } else {
         window.reduxActions.app.openInbox();
+        ensureInitialLoadComplete('start/openInbox');
       }
     } else {
       window.IPC.readyForUpdates();
@@ -1639,6 +1641,7 @@ async function startApp(): Promise<void> {
               'offline, but app has been registered before; opening inbox'
             );
             window.reduxActions.app.openInbox();
+            ensureInitialLoadComplete('offline/openInbox');
           } else if (state.installer.step === InstallScreenStep.BackupImport) {
             log.warn('offline, but app has needs to import backup');
             // TODO: DESKTOP-7584
@@ -1754,6 +1757,7 @@ async function startApp(): Promise<void> {
       // 5. Start processing messages from websocket and clear
       // `messageReceiver.#isEmptied`.
       log.info(`${logId}: enabling message processing`);
+      isStartupSyncInProgress = true;
       messageReceiver.startProcessingQueue();
       registerRequestHandler(messageReceiver);
 
@@ -1800,6 +1804,7 @@ async function startApp(): Promise<void> {
       if (state.app.appView === AppViewType.Installer) {
         log.info(`${logId}: switching from installer to inbox`);
         window.reduxActions.app.openInbox();
+        ensureInitialLoadComplete(`${logId}/openInbox`);
       }
 
       // 9. Start services requiring auth connection
@@ -2084,11 +2089,22 @@ async function startApp(): Promise<void> {
 
   window.waitForEmptyEventQueue = waitForEmptyEventQueue;
 
+  function ensureInitialLoadComplete(reason: string): void {
+    if (window.reduxStore.getState().app.hasInitialLoadCompleted) {
+      return;
+    }
+
+    log.info(`${reason}: unblocking inbox UI before queue drain`);
+    window.reduxActions.app.initialLoadComplete();
+  }
+
   async function onEmpty({
     isFromMessageReceiver,
   }: { isFromMessageReceiver?: boolean } = {}): Promise<void> {
     await Promise.all([waitForAllBatchers(), flushAllWaitBatchers()]);
     log.info('onEmpty: All outstanding database requests complete');
+    isStartupSyncInProgress = false;
+    window.reduxActions.inbox.setInboxEnvelopeTimestamp(undefined);
     window.IPC.readyForUpdates();
     window.ConversationController.onEmpty();
 
@@ -2099,7 +2115,7 @@ async function startApp(): Promise<void> {
 
     await onAppView;
 
-    window.reduxActions.app.initialLoadComplete();
+    ensureInitialLoadComplete('onEmpty');
 
     const processedCount = messageReceiver?.getAndResetProcessedCount() || 0;
     window.IPC.logAppLoadedEvent?.({
@@ -2413,9 +2429,7 @@ async function startApp(): Promise<void> {
   );
 
   function setInboxEnvelopeTimestamp(timestamp: number): void {
-    // This timestamp is only used in the loading screen UI. If the app has loaded, let's
-    // not set it to avoid unnecessary renders
-    if (!window.reduxStore.getState().app.hasInitialLoadCompleted) {
+    if (isStartupSyncInProgress) {
       _throttledSetInboxEnvelopeTimestamp(timestamp);
     }
   }

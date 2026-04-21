@@ -60,14 +60,20 @@ export function reducer(
     const { payload } = action;
     const { envelopeTimestamp: providedTimestamp } = payload;
 
+    if (providedTimestamp === undefined) {
+      return {
+        ...state,
+        envelopeTimestamp: undefined,
+        firstEnvelopeTimestamp: undefined,
+      };
+    }
+
     // Ensure monotonicity
     let { envelopeTimestamp } = state;
-    if (providedTimestamp !== undefined) {
-      envelopeTimestamp = Math.max(
-        providedTimestamp,
-        envelopeTimestamp ?? providedTimestamp
-      );
-    }
+    envelopeTimestamp = Math.max(
+      providedTimestamp,
+      envelopeTimestamp ?? providedTimestamp
+    );
 
     const firstEnvelopeTimestamp =
       state.firstEnvelopeTimestamp ?? envelopeTimestamp;

@@ -190,6 +190,38 @@ export function Inbox({
     );
   }
 
+  const isSyncingInBackground = envelopeTimestamp !== undefined;
+  let syncingMessage: string | undefined;
+  if (envelopeTimestamp !== undefined) {
+    const daysBeforeMidnight = Math.ceil((midnight - envelopeTimestamp) / DAY);
+
+    if (daysBeforeMidnight <= 0) {
+      syncingMessage = i18n('icu:loadingMessages--today');
+    } else if (daysBeforeMidnight === 1) {
+      syncingMessage = i18n('icu:loadingMessages--yesterday');
+    } else {
+      syncingMessage = i18n('icu:loadingMessages--other', {
+        daysAgo: daysBeforeMidnight,
+      });
+    }
+  }
+
+  let syncingProgress = 100;
+  if (
+    firstEnvelopeTimestamp !== undefined &&
+    envelopeTimestamp !== undefined
+  ) {
+    syncingProgress =
+      Math.max(
+        0,
+        Math.min(
+          1,
+          Math.max(0, envelopeTimestamp - firstEnvelopeTimestamp) /
+            Math.max(1e-23, now - firstEnvelopeTimestamp)
+        )
+      ) * 100;
+  }
+
   let activeModal: ReactNode;
   if (isCustomizingPreferredReactions) {
     activeModal = renderCustomizingPreferredReactionsModal();
@@ -197,6 +229,19 @@ export function Inbox({
 
   return (
     <>
+      {isSyncingInBackground ? (
+        <div className="Inbox__syncing">
+          {syncingMessage !== undefined ? (
+            <div className="Inbox__syncing__message">{syncingMessage}</div>
+          ) : null}
+          <div className="app-loading-screen__progress--container">
+            <div
+              className="app-loading-screen__progress--bar"
+              style={{ transform: `translateX(${syncingProgress - 100}%)` }}
+            />
+          </div>
+        </div>
+      ) : null}
       <div className="Inbox">
         {renderNavTabs({
           navTabsCollapsed,
